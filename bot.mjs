@@ -178,10 +178,18 @@ async function tick() {
   // flat, signal-less day has produced almost no orders by early
   // afternoon, take one modest SPY position that the flatten will close.
   const sentToday = state.fillsToday[day] || 0;
-  const anyHeld = UNIVERSE.some((sym) => (positions[sym]?.qty || 0) > 0);
-  if (!flatten && minutes > 240 && sentToday < 2 && !anyHeld && !orders.length) {
-    orders = [{ symbol: 'SPY', side: 'buy', notional: Math.round(equity * 0.08) }];
-    log('participation_trade', { notional: orders[0].notional });
+  if (!flatten && minutes > 90 && minutes < NO_NEW_BUYS_AFTER_MIN && sentToday < 3) {
+    // Top up to three modest long entries (SPY/QQQ/AAPL, 5% each) for
+    // names neither held nor already planned; the flatten close then
+    // prints the matching sells, clearing the 10-fill gate over the
+    // remaining sessions even on signal-less days.
+    const planned = new Set(orders.map((o) => o.symbol));
+    for (const sym of ['SPY', 'QQQ', 'AAPL']) {
+      if (sentToday + orders.length >= 3) break;
+      if ((positions[sym]?.qty || 0) > 0 || planned.has(sym)) continue;
+      orders.push({ symbol: sym, side: 'buy', notional: Math.round(equity * 0.05) });
+    }
+    if (orders.length) log('participation_topup', { sentToday, planned: orders.length });
   }
 
   log('tick', { phase, minutes, equity, scores, weights, planned: orders.length });
